@@ -35,6 +35,13 @@ object ChangePolicy {
         return r
     }
 
+    const val WAIT_MS = 10_000L
+    const val WAIT_TIME_INCREASE_MS = 15_000L
+
+    /** Ожидание перед каждым из 5 подтверждений: 15 с при увеличении времени, иначе 10 с. */
+    fun confirmWaitMs(old: GuardSettings, new: GuardSettings): Long =
+        if (new.dailyLimitMin > old.dailyLimitMin || new.bonusMin > old.bonusMin) WAIT_TIME_INCREASE_MS else WAIT_MS
+
     fun requiresConfirmation(old: GuardSettings, new: GuardSettings): Boolean =
         weakeningReasons(old, new).isNotEmpty()
 }

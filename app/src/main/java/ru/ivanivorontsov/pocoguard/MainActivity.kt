@@ -181,7 +181,8 @@ class MainActivity : Activity() {
             Engine.evaluate(this)
             toast("Сохранено"); renderAll()
         }
-        if (reasons.isEmpty()) apply() else ConfirmDialog.show(this, reasons) { apply() }
+        val shown = reasons.ifEmpty { listOf("Изменение настроек") }
+        ConfirmDialog.show(this, shown, ChangePolicy.confirmWaitMs(old, new)) { apply() }
     }
 
     private fun renderAll() { renderDraft(); renderLive(); renderPerms() }

@@ -32,7 +32,9 @@ object OverlayController {
     private var root: View? = null
     private var wm: WindowManager? = null
     private var viaA11y = false
-    private val gate = ConfirmationGate(required = 5, minIntervalMs = 450L, idleResetMs = 20_000L)
+    private val gate = ConfirmationGate(required = 5, minIntervalMs = 450L, idleResetMs = 60_000L, waitMs = 10_000L)
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable { override fun run() { val c = confirmBtn ?: return; renderGate(c.context, null, keepHint = true); ticker.postDelayed(this, 250) } }
 
     private var usageText: TextView? = null
     private var swText: TextView? = null
@@ -70,7 +72,9 @@ object OverlayController {
     private fun attach(host: Context, type: Int): Boolean {
         val w = host.getSystemService(WindowManager::class.java) ?: return false
         gate.reset()
+        gate.arm(SystemClock.elapsedRealtime())
         val view = build(host)
+        ticker.removeCallbacks(tick); ticker.post(tick)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -111,6 +115,7 @@ object OverlayController {
         val r = root ?: return
         try { wm?.removeViewImmediate(r) } catch (_: Exception) {}
         root = null; wm = null; viaA11y = false
+        ticker.removeCallbacks(tick)
         usageText = null; swText = null; swToggle = null; confirmBtn = null; hintText = null
         gate.reset()
     }
@@ -136,11 +141,17 @@ object OverlayController {
         if (gate.expireIfIdle(SystemClock.elapsedRealtime())) renderGate(ctx, "Прогресс сброшен из-за паузы. Начните заново.")
     }
 
-    private fun renderGate(ctx: Context, hint: String? = null) {
-        confirmBtn?.text = "Да, я согласен\n(" + gate.progressLabel() + ")"
+    private fun renderGate(ctx: Context, hint: String? = null, keepHint: Boolean = false) {
+        val left = gate.remainingMs(SystemClock.elapsedRealtime())
+        confirmBtn?.apply {
+            isEnabled = left <= 0; alpha = if (left > 0) 0.5f else 1f
+            text = if (left > 0) "Подождите " + ((left + 999) / 1000) + " с\n(" + gate.progressLabel() + ")"
+                else "Да, я согласен\n(" + gate.progressLabel() + ")"
+        }
+        if (keepHint) return
         val bonus = Store(ctx).settings.bonusMin
-        hintText?.text = hint ?: if (Engine.testMode) "5 нажатий закроют пробный экран."
-            else "После 5 нажатий — передышка $bonus мин. Потом экран вернётся."
+        hintText?.text = hint ?: if (Engine.testMode) "5 нажатий (перед каждым 10 секунд) закроют пробный экран."
+            else "5 нажатий, перед каждым — 10 секунд ожидания. Затем передышка $bonus мин."
     }
 
     private fun build(ctx: Context): View {
@@ -209,6 +220,7 @@ object OverlayController {
     private fun onConfirmTap(ctx: Context) {
         when (gate.tap(SystemClock.elapsedRealtime())) {
             ConfirmationGate.Result.TOO_FAST -> renderGate(ctx, "Слишком быстро — нажмите ещё раз спокойно.")
+            ConfirmationGate.Result.WAITING -> renderGate(ctx, "Ещё рано — дождитесь конца отсчёта.")
             ConfirmationGate.Result.STEP -> renderGate(ctx)
             ConfirmationGate.Result.COMPLETED -> Engine.grantBreak(ctx)
             ConfirmationGate.Result.ALREADY_DONE -> {}
